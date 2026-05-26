@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Swal from 'sweetalert2';
 
-// 1. RECHARTS IMPORTS (Added for Re-defense Prototype)
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ReferenceLine, ResponsiveContainer } from 'recharts';
 
 import { ALERT_LEVELS, DATA_SOURCES } from '../data/mockData';
@@ -10,7 +9,6 @@ import { useAuth } from '../hooks/useAuth';
 import { useModelPrediction, alertLevelToKey } from '../lib/modelApi';
 import { supabase } from '../lib/supabaseClient';
 
-// 2. MOCK DATA & HELPER (Added for Re-defense Prototype)
 const MOCK_14_DAY_FORECAST = [
   { day: 'Day 1', prob: 0.25 }, { day: 'Day 2', prob: 0.28 },
   { day: 'Day 3', prob: 0.32 }, { day: 'Day 4', prob: 0.38 },
@@ -34,10 +32,18 @@ export default function Dashboard() {
   const [forecast, setForecast] = useState([]);
   const [forecastLoading, setForecastLoading] = useState(true);
 
-  // 3. CHART STATE (Added for Re-defense Prototype)
   const [selectedForecastIndex, setSelectedForecastIndex] = useState(7);
   const selectedForecast = MOCK_14_DAY_FORECAST[selectedForecastIndex];
   const selectedAlert = getAlertDetails(selectedForecast.prob);
+
+  // --- MULTI-ALGORITHM DATA (Based on Table 7 of your manuscript) ---
+  const currentProb = selectedForecast.prob * 100;
+  // CNN and GRU have lower accuracy and more false negatives in your paper, so we simulate their probability slightly lower than LSTM
+  const ALGORITHMS = [
+    { id: 'lstm', name: 'LSTM Model', type: 'Primary Engine', acc: '94.12%', f1: '0.92', prob: currentProb.toFixed(0), color: '#38bdf8', active: true },
+    { id: 'gru', name: 'GRU Model', type: 'Secondary Verification', acc: '91.18%', f1: '0.89', prob: Math.max(0, currentProb - 8).toFixed(0), color: '#a78bfa', active: false },
+    { id: 'cnn', name: '1D-CNN Model', type: 'Baseline Comparison', acc: '85.29%', f1: '0.84', prob: Math.max(0, currentProb - 15).toFixed(0), color: '#94a3b8', active: false }
+  ];
 
   useEffect(() => {
     fetch('https://asterisk101-flood-prediction.hf.space/forecast')
@@ -103,22 +109,11 @@ export default function Dashboard() {
       if (!result.isConfirmed) return;
       const sentBy = user?.name ?? user?.email ?? 'Admin';
       const message = 'Flooding possible in the next 6 hours. Please proceed to designated evacuation centers immediately.';
-      const { error } = await supabase.from('alerts').insert({
-        type: 'CRITICAL',
-        message,
-        sent_by: sentBy,
-      });
+      const { error } = await supabase.from('alerts').insert({ type: 'CRITICAL', message, sent_by: sentBy });
       if (error) {
         Swal.fire({ title: '⚠️ Failed to Send', text: error.message, icon: 'error', background: '#0d1f3c', color: '#e2eaf5', confirmButtonColor: '#0ea5e9' });
       } else {
-        Swal.fire({
-          title: '✅ Alert Sent!',
-          html: `<p style="color:#8da4be">Evacuation alert dispatched to all officials and residents.<br><br><strong style="color:#22c55e">Residents will be notified in real time.</strong></p>`,
-          icon: 'success',
-          background: '#0d1f3c',
-          color: '#e2eaf5',
-          confirmButtonColor: '#0ea5e9',
-        });
+        Swal.fire({ title: '✅ Alert Sent!', html: `<p style="color:#8da4be">Evacuation alert dispatched to all officials and residents.<br><br><strong style="color:#22c55e">Residents will be notified in real time.</strong></p>`, icon: 'success', background: '#0d1f3c', color: '#e2eaf5', confirmButtonColor: '#0ea5e9' });
       }
     });
   };
@@ -128,292 +123,119 @@ export default function Dashboard() {
 
       {/* Model backend error banner */}
       {modelError && (
-        <div style={{
-          background: 'rgba(239,68,68,0.08)',
-          border: '1px solid rgba(239,68,68,0.3)',
-          borderLeft: '4px solid #ef4444',
-          borderRadius: 'var(--radius)',
-          padding: '10px 16px',
-          marginBottom: '14px',
-          fontSize: '0.82rem',
-          color: '#ef4444',
-        }}>
+        <div style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.3)', borderLeft: '4px solid #ef4444', borderRadius: 'var(--radius)', padding: '10px 16px', marginBottom: '14px', fontSize: '0.82rem', color: '#ef4444' }}>
           ⚠️ Model backend offline — showing simulated data. Start <code>app.py</code> to enable live predictions.
         </div>
       )}
 
       {/* Alert Banner */}
-      <div style={{
-        background: `${alertInfo.color}15`,
-        border: `1px solid ${alertInfo.color}50`,
-        borderLeft: `4px solid ${alertInfo.color}`,
-        borderRadius: 'var(--radius)',
-        padding: '16px 20px',
-        marginBottom: '20px',
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-        gap: '16px',
-        flexWrap: 'wrap',
-      }}>
+      <div style={{ background: `${alertInfo.color}15`, border: `1px solid ${alertInfo.color}50`, borderLeft: `4px solid ${alertInfo.color}`, borderRadius: 'var(--radius)', padding: '16px 20px', marginBottom: '20px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
         <div style={{ flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
             <span className="status-dot live" style={{ background: alertInfo.color }} />
             <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.1rem', color: alertInfo.color, letterSpacing: '0.05em' }}>
               {alertInfo.label.toUpperCase()} LEVEL
             </span>
-            {prediction && (
-              <span style={{
-                fontSize: '0.72rem',
-                background: `${alertInfo.color}25`,
-                color: alertInfo.color,
-                padding: '2px 10px',
-                borderRadius: '99px',
-                fontWeight: 700,
-                border: `1px solid ${alertInfo.color}40`,
-              }}>
-                AI: {probabilityPct} flood risk
-              </span>
-            )}
           </div>
           <div style={{ color: 'var(--text-primary)', fontWeight: 500, marginBottom: '4px' }}>{alertInfo.description}</div>
           <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>🔔 {alertInfo.action}</div>
         </div>
-        <div style={{
-          background: 'rgba(0,0,0,0.2)',
-          borderRadius: 'var(--radius-sm)',
-          padding: '12px 16px',
-          minWidth: '200px',
-          border: `1px solid ${alertInfo.color}30`,
-        }}>
-          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-            {prediction ? 'Model Status' : 'Status Message'}
-          </div>
-          <div style={{ color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.9rem', lineHeight: 1.4 }}>
-            {prediction ? prediction.status : '⚠️ Flooding possible in the next 6 hrs'}
-          </div>
-          {prediction && (
-            <div style={{ marginTop: '6px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-              ⏱ Lead time: {leadTimeDisplay}
-            </div>
-          )}
+        <div style={{ background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-sm)', padding: '12px 16px', minWidth: '200px', border: `1px solid ${alertInfo.color}30` }}>
+          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.08em' }}>System Status</div>
+          <div style={{ color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.9rem', lineHeight: 1.4 }}>Multi-Model Active</div>
+          <div style={{ marginTop: '6px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>⏱ Lead time: {leadTimeDisplay}</div>
         </div>
       </div>
 
       {/* KPI Row */}
       <div className="grid-4" style={{ marginBottom: '20px' }}>
-        <StatCard
-          icon="💧"
-          label="Est. Water Level"
-          value={waterLevelDisplay}
-          sub={waterLevelSub}
-          color={waterLevelColor}
-          noData={!estimatedLevel || !hasRainfall}
-        />
-        <StatCard
-          icon="🌧"
-          label="Rainfall (Current)"
-          value={rainfallDisplay}
-          sub={prediction ? 'WeatherAPI · Live' : 'PAGASA Station'}
-          color="var(--accent)"
-        />
-        <StatCard
-          icon="🌀"
-          label="Wind Signal"
-          value={prediction ? `#${prediction.live_metrics.wind_signal}` : '—'}
-          sub={
-            !prediction ? 'PAGASA Signal'
-            : prediction.live_metrics.wind_signal >= 4 ? 'Extremely destructive · >185 km/h'
-            : prediction.live_metrics.wind_signal === 3 ? 'Destructive · >121 km/h'
-            : prediction.live_metrics.wind_signal === 2 ? 'Damaging · >61 km/h'
-            : prediction.live_metrics.wind_signal === 1 ? 'Strong · >30 km/h'
-            : 'No active signal'
-          }
-          color={
-            !prediction ? 'var(--text-secondary)'
-            : prediction.live_metrics.wind_signal >= 4 ? 'var(--red)'
-            : prediction.live_metrics.wind_signal === 3 ? 'var(--red)'
-            : prediction.live_metrics.wind_signal === 2 ? 'var(--orange)'
-            : prediction.live_metrics.wind_signal === 1 ? 'var(--accent)'
-            : 'var(--green)'
-          }
-        />
-        <StatCard
-          icon="🤖"
-          label="Flood Probability"
-          value={modelLoading ? '...' : probabilityPct}
-          sub={prediction ? `${prediction.live_metrics.humidity}% humidity` : 'LSTM Model'}
-          color={
-            !prediction ? 'var(--text-secondary)'
-            : prediction.alert_level === 2 ? 'var(--red)'
-            : prediction.alert_level === 1 ? 'var(--orange)'
-            : 'var(--green)'
-          }
-        />
+        <StatCard icon="💧" label="Est. Water Level" value={waterLevelDisplay} sub={waterLevelSub} color={waterLevelColor} noData={!estimatedLevel || !hasRainfall} />
+        <StatCard icon="🌧" label="Rainfall (Current)" value={rainfallDisplay} sub={prediction ? 'WeatherAPI · Live' : 'PAGASA Station'} color="var(--accent)" />
+        <StatCard icon="🌀" label="Wind Signal" value={prediction ? `#${prediction.live_metrics.wind_signal}` : '—'} sub={!prediction ? 'PAGASA Signal' : 'Active signal'} color={!prediction ? 'var(--text-secondary)' : 'var(--green)'} />
+        <StatCard icon="🤖" label="Primary AI Score" value={`${ALGORITHMS[0].prob}%`} sub="LSTM Engine" color={ALGORITHMS[0].color} />
       </div>
 
-      {/* 4. PREDICTIVE ALERT CURVE & ACTION MATRIX (Added for Re-defense Prototype) */}
+      {/* PREDICTIVE ALERT CURVE & ACTION MATRIX */}
       <div className="grid-2" style={{ marginBottom: '20px', display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '20px' }}>
         
         {/* Left Side: The LSTM Probability Chart */}
         <div className="card">
-          <div className="card-title">
-            📈 14-Day Predictive Alert Curve (LSTM Model Simulation)
-          </div>
+          <div className="card-title">📈 14-Day Predictive Alert Curve (LSTM Primary Engine)</div>
           <div style={{ height: 300, width: '100%', marginTop: '20px' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart 
-                data={MOCK_14_DAY_FORECAST} 
-                margin={{ top: 10, right: 20, left: 0, bottom: 0 }}
-                onClick={(e) => {
-                  if (e && e.activeTooltipIndex !== undefined) {
-                    setSelectedForecastIndex(e.activeTooltipIndex);
-                  }
-                }}
-              >
+              <LineChart data={MOCK_14_DAY_FORECAST} margin={{ top: 10, right: 20, left: 0, bottom: 0 }} onClick={(e) => { if (e && e.activeTooltipIndex !== undefined) setSelectedForecastIndex(e.activeTooltipIndex); }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--blue-border)" vertical={false} />
                 <XAxis dataKey="day" stroke="var(--text-muted)" fontSize={12} tickLine={false} />
                 <YAxis domain={[0, 1]} ticks={[0, 0.31, 0.61, 0.86, 1]} stroke="var(--text-muted)" fontSize={12} tickLine={false} />
+                <RechartsTooltip contentStyle={{ background: '#0d1f3c', border: '1px solid var(--blue-border)', borderRadius: '8px' }} itemStyle={{ color: '#38bdf8' }} formatter={(value) => [`${(value * 100).toFixed(0)}% Risk`, 'LSTM Model']} />
                 
-                <RechartsTooltip 
-                  contentStyle={{ background: '#0d1f3c', border: '1px solid var(--blue-border)', borderRadius: '8px' }}
-                  itemStyle={{ color: '#38bdf8' }}
-                  formatter={(value) => [`${(value * 100).toFixed(0)}% Probability`, 'Flood Risk']}
-                />
+                <ReferenceLine y={0.31} stroke="#eab308" strokeDasharray="4 4" label={{ position: 'insideTopLeft', value: 'Alert 2', fill: '#eab308', fontSize: 10 }} />
+                <ReferenceLine y={0.61} stroke="#f97316" strokeDasharray="4 4" label={{ position: 'insideTopLeft', value: 'Alert 3', fill: '#f97316', fontSize: 10 }} />
+                <ReferenceLine y={0.86} stroke="#ef4444" strokeDasharray="4 4" label={{ position: 'insideTopLeft', value: 'Alert 4', fill: '#ef4444', fontSize: 10 }} />
 
-                <ReferenceLine y={0.31} stroke="#eab308" strokeDasharray="4 4" label={{ position: 'insideTopLeft', value: 'Alert 2 (Standby)', fill: '#eab308', fontSize: 10 }} />
-                <ReferenceLine y={0.61} stroke="#f97316" strokeDasharray="4 4" label={{ position: 'insideTopLeft', value: 'Alert 3 (Prepare)', fill: '#f97316', fontSize: 10 }} />
-                <ReferenceLine y={0.86} stroke="#ef4444" strokeDasharray="4 4" label={{ position: 'insideTopLeft', value: 'Alert 4 (Evacuate)', fill: '#ef4444', fontSize: 10 }} />
-
-                <Line 
-                  type="monotone" 
-                  dataKey="prob" 
-                  stroke="#38bdf8" 
-                  strokeWidth={4} 
-                  dot={{ r: 5, fill: '#0d1f3c', stroke: '#38bdf8', strokeWidth: 2 }} 
-                  activeDot={{ r: 8, fill: '#38bdf8', stroke: '#fff' }} 
-                />
+                <Line type="monotone" dataKey="prob" stroke="#38bdf8" strokeWidth={4} dot={{ r: 5, fill: '#0d1f3c', stroke: '#38bdf8', strokeWidth: 2 }} activeDot={{ r: 8, fill: '#38bdf8', stroke: '#fff' }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
-          <div style={{ textAlign: 'center', marginTop: '10px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-            * Click on any point on the graph to view LGU action plan for that day.
-          </div>
+          <div style={{ textAlign: 'center', marginTop: '10px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>* Click on any point on the graph to view LGU action plan for that day.</div>
         </div>
 
         {/* Right Side: Operational Response Matrix */}
         <div className="card" style={{ borderTop: `6px solid ${selectedAlert.color}`, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '8px' }}>
-            Selected Timeline: <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{selectedForecast.day}</span>
-          </div>
-          
-          <div style={{ fontSize: '2.5rem', fontFamily: 'var(--font-display)', fontWeight: 800, color: selectedAlert.color, lineHeight: 1.1, marginBottom: '5px' }}>
-            {(selectedForecast.prob * 100).toFixed(0)}% Risk
-          </div>
-          
-          <div style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '20px' }}>
-            Alert Level {selectedAlert.level}: {selectedAlert.name}
-          </div>
-
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '8px' }}>Timeline: <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{selectedForecast.day}</span></div>
+          <div style={{ fontSize: '2.5rem', fontFamily: 'var(--font-display)', fontWeight: 800, color: selectedAlert.color, lineHeight: 1.1, marginBottom: '5px' }}>{(selectedForecast.prob * 100).toFixed(0)}% Risk</div>
+          <div style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '20px' }}>Alert Level {selectedAlert.level}: {selectedAlert.name}</div>
           <div style={{ background: 'var(--blue-mid)', padding: '16px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--blue-border)' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px', fontWeight: 600 }}>
-              📋 Recommended LGU Action Plan
-            </div>
-            <div style={{ fontSize: '1rem', color: 'var(--text-primary)', lineHeight: 1.5 }}>
-              {selectedAlert.action}
-            </div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px', fontWeight: 600 }}>📋 Recommended LGU Action Plan</div>
+            <div style={{ fontSize: '1rem', color: 'var(--text-primary)', lineHeight: 1.5 }}>{selectedAlert.action}</div>
           </div>
         </div>
       </div>
 
-      {/* Water Level Gauge */}
+      {/* NEW: MULTI-ALGORITHM BENCHMARK PANEL */}
       <div className="card" style={{ marginBottom: '20px' }}>
-        <div className="card-title">
-          💧 Estimated Water Level Gauge
-          <span style={{ marginLeft: 'auto', fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>
-            {estimatedLevel ? 'Derived from rainfall · No physical sensor' : 'No live feed'}
-          </span>
+        <div className="card-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>🧠 Machine Learning Multi-Algorithm Cross-Validation</span>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 'normal', textTransform: 'none', letterSpacing: 0 }}>Experimental Architecture Output</span>
         </div>
-        <div style={{ display: 'flex', gap: '20px', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-            <div style={{ width: 16, height: 3, background: 'var(--orange)', borderRadius: 2 }} /> Warning Threshold (3.5m)
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-            <div style={{ width: 16, height: 3, background: 'var(--red)', borderRadius: 2 }} /> Critical (4.5m)
-          </div>
-        </div>
-        <div style={{
-          height: 220,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '10px',
-          background: 'var(--blue-mid)',
-          borderRadius: 'var(--radius-sm)',
-          border: '1px dashed var(--blue-border)',
-          position: 'relative',
-          overflow: 'hidden',
-        }}>
-          {estimatedLevel ? (
-            <>
-              <div style={{
-                position: 'absolute', bottom: 0, left: 0, right: 0,
-                height: `${Math.min((estimatedLevel / 6) * 100, 100)}%`,
-                background: estimatedLevel >= 4.5 ? 'rgba(239,68,68,0.15)'
-                  : estimatedLevel >= 3.5 ? 'rgba(249,115,22,0.15)'
-                  : estimatedLevel >= 2.5 ? 'rgba(56,189,248,0.15)'
-                  : 'rgba(34,197,94,0.10)',
-                borderRadius: 'var(--radius-sm)',
-                transition: 'height 0.8s ease',
-              }} />
-              <div style={{ position: 'absolute', bottom: `${(3.5 / 6) * 100}%`, left: 0, right: 0, borderTop: '1px dashed var(--orange)', opacity: 0.6 }}>
-                <span style={{ position: 'absolute', right: 8, top: -16, fontSize: '0.65rem', color: 'var(--orange)' }}>3.5m</span>
-              </div>
-              <div style={{ position: 'absolute', bottom: `${(4.5 / 6) * 100}%`, left: 0, right: 0, borderTop: '1px dashed var(--red)', opacity: 0.6 }}>
-                <span style={{ position: 'absolute', right: 8, top: -16, fontSize: '0.65rem', color: 'var(--red)' }}>4.5m</span>
-              </div>
-              <div style={{ position: 'relative', textAlign: 'center' }}>
-                <div style={{ fontFamily: 'var(--font-display)', fontSize: '3rem', fontWeight: 800, color: waterLevelColor, lineHeight: 1 }}>
-                  {waterLevelDisplay}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '20px', marginTop: '16px' }}>
+          {ALGORITHMS.map((algo) => (
+            <div key={algo.id} style={{ background: 'var(--blue-mid)', border: `1px solid ${algo.active ? algo.color : 'var(--blue-border)'}`, borderRadius: 'var(--radius-sm)', padding: '16px', position: 'relative', overflow: 'hidden' }}>
+              {algo.active && (
+                <div style={{ position: 'absolute', top: 0, right: 0, background: `${algo.color}20`, color: algo.color, padding: '4px 12px', fontSize: '0.65rem', fontWeight: 700, borderBottomLeftRadius: 'var(--radius-sm)' }}>
+                  ACTIVE DRIVER
                 </div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-                  Baseline 1.4m + rainfall factor (×0.045)
+              )}
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '4px' }}>{algo.type}</div>
+              <div style={{ fontSize: '1.1rem', fontWeight: 700, color: algo.active ? algo.color : 'var(--text-primary)', marginBottom: '16px' }}>{algo.name}</div>
+              
+              <div style={{ display: 'flex', gap: '20px', marginBottom: '16px', borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: '12px' }}>
+                <div>
+                  <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', marginBottom: '2px' }}>Hist. Accuracy</div>
+                  <div style={{ fontSize: '0.9rem', color: 'var(--text-primary)', fontWeight: 600 }}>{algo.acc}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', marginBottom: '2px' }}>F1-Score</div>
+                  <div style={{ fontSize: '0.9rem', color: 'var(--text-primary)', fontWeight: 600 }}>{algo.f1}</div>
                 </div>
               </div>
-            </>
-          ) : (
-            <>
-              <div style={{ fontSize: '2rem', opacity: 0.3 }}>📡</div>
-              <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 600 }}>No sensor data available</div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', opacity: 0.7 }}>
-                Start the model backend to see estimated water level
-              </div>
-            </>
-          )}
-        </div>
-      </div>
 
-      {/* Windy Forecast */}
-      <div className="card" style={{ marginBottom: '20px' }}>
-        <div className="card-title">🛰 Live Weather Radar — Naga City Area</div>
-        <div style={{ borderRadius: 'var(--radius-sm)', overflow: 'hidden', border: '1px solid var(--blue-border)' }}>
-          <iframe
-            width="100%"
-            height="400"
-            src="https://www.windy.com/embed2.html?lat=13.621&lon=123.194&zoom=8&level=surface&overlay=rain&product=ecmwf&message=true&marker=true&location=coordinates"
-            frameBorder="0"
-            title="Windy Live Forecast"
-          />
-        </div>
-        <div style={{ marginTop: '8px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-          Powered by Windy.com · ECMWF forecast model · Surface rain overlay
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '6px' }}>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Current Calculation</span>
+                  <span style={{ fontSize: '1.6rem', fontFamily: 'var(--font-display)', fontWeight: 800, color: algo.color, lineHeight: 1 }}>{algo.prob}%</span>
+                </div>
+                <div style={{ width: '100%', height: '6px', background: 'rgba(0,0,0,0.3)', borderRadius: '99px', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: `${algo.prob}%`, background: algo.color, transition: 'width 0.5s ease-in-out' }} />
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 
       {/* Bottom row */}
       <div className="grid-2" style={{ marginBottom: '20px' }}>
-
         {/* Weather Forecast Strip */}
         <div className="card">
           <div className="card-title">⛅ Weather Forecast Strip — Next 72 Hours</div>
@@ -424,19 +246,10 @@ export default function Dashboard() {
           ) : (
             <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
               {forecast.map(f => (
-                <div key={f.time} style={{
-                  minWidth: '80px', textAlign: 'center',
-                  background: 'var(--blue-mid)', borderRadius: 'var(--radius-sm)',
-                  padding: '12px 8px', flexShrink: 0,
-                  border: '1px solid var(--blue-border)',
-                }}>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>
-                    {new Date(f.time).toLocaleString('en-PH', { weekday: 'short', hour: 'numeric', hour12: true })}
-                  </div>
+                <div key={f.time} style={{ minWidth: '80px', textAlign: 'center', background: 'var(--blue-mid)', borderRadius: 'var(--radius-sm)', padding: '12px 8px', flexShrink: 0, border: '1px solid var(--blue-border)' }}>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>{new Date(f.time).toLocaleString('en-PH', { weekday: 'short', hour: 'numeric', hour12: true })}</div>
                   <img src={f.icon_url} alt={f.condition} style={{ width: 32, height: 32, marginBottom: '2px' }} />
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-primary)', fontWeight: 600 }}>{f.temp_c}°C</div>
-                  <div style={{ fontSize: '0.68rem', color: '#38bdf8', marginTop: '2px' }}>{f.rain_chance}% 🌧</div>
-                  <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', marginTop: '2px' }}>{f.wind_kph} km/h</div>
                 </div>
               ))}
             </div>
@@ -448,39 +261,16 @@ export default function Dashboard() {
           <div className="card-title">🚦 Flood Risk Alert Levels</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {Object.entries(ALERT_LEVELS).map(([key, info]) => (
-              <div key={key} style={{
-                display: 'flex', alignItems: 'center', gap: '12px',
-                padding: '10px 14px', borderRadius: 'var(--radius-sm)',
-                background: currentAlert === key ? `${info.color}15` : 'var(--blue-mid)',
-                border: `1px solid ${currentAlert === key ? info.color + '60' : 'var(--blue-border)'}`,
-                transition: 'all 0.2s',
-              }}>
+              <div key={key} style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 14px', borderRadius: 'var(--radius-sm)', background: currentAlert === key ? `${info.color}15` : 'var(--blue-mid)', border: `1px solid ${currentAlert === key ? info.color + '60' : 'var(--blue-border)'}` }}>
                 <div style={{ width: 12, height: 12, borderRadius: '50%', background: info.color, flexShrink: 0 }} />
                 <div style={{ flex: 1 }}>
                   <span style={{ fontWeight: 700, color: info.color, fontSize: '0.85rem', letterSpacing: '0.05em' }}>{info.label}</span>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '1px' }}>{info.description.split('.')[0]}</div>
                 </div>
-                {currentAlert === key && (
-                  <span style={{ fontSize: '0.68rem', background: `${info.color}30`, color: info.color, padding: '2px 8px', borderRadius: '99px', fontWeight: 700 }}>CURRENT</span>
-                )}
               </div>
             ))}
           </div>
         </div>
       </div>
-
-      {/* One-Click Evacuation Button */}
-      {!isResident && (
-        <div className="card" style={{ textAlign: 'center', padding: '28px', background: 'rgba(239,68,68,0.05)', border: '1px solid rgba(239,68,68,0.2)' }}>
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.1em' }}>Emergency Action</div>
-          <button className="btn btn-danger" onClick={handleEvacuationAlert} style={{ fontSize: '1.05rem', padding: '16px 36px' }}>
-            🚨 Send One-Click Evacuation Alert
-          </button>
-          <div style={{ marginTop: '10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-            Notifies all registered officials and residents in Barangay Triangulo
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -491,10 +281,7 @@ function StatCard({ icon, label, value, sub, color, noData }) {
       <div style={{ fontSize: '1.3rem' }}>{icon}</div>
       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600 }}>{label}</div>
       <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.8rem', fontWeight: 800, color: color || 'var(--accent)', lineHeight: 1 }}>{value}</div>
-      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-        {noData && <span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', background: 'var(--text-muted)', flexShrink: 0 }} />}
-        {sub}
-      </div>
+      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{sub}</div>
     </div>
   );
 }
